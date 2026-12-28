@@ -34,8 +34,16 @@ extern void free(void *);
 unsigned layer_where(void) { int v = os_find() ? os_view() : -1; return v < 0 ? 0 : 1u << v; }
 bool layer_menu(void) { return os_find() && os_menus(); }
 static bool elsewhere(const LayerPatch *p) { return p->where && !(p->where & layer_where()); }
-/* TI-OS's GUI task waits for its next event: nothing is half painted */
-static bool gui_waits(void) { return ((volatile const uint8_t *)hub->gui)[24] == 4; }
+/* May a patch that belongs to a screen be drawn now? When TI-OS's GUI task waits for its next event nothing is half painted. It can also be busy
+ * for seconds, with the old picture still there: it reads all folders before it shows the file browser for the first time. Then a patch that
+ * is there already may stay, as long as neither the view nor the number of open menus has changed. Both change before TI-OS paints. */
+static bool may_draw(const LayerPatch *p)
+{
+    static int view = -2;
+    static unsigned menus;
+    if (((volatile const uint8_t *)hub->gui)[24] == 4) { view = os_view(); menus = os_menus(); return true; }
+    return p->on && view == os_view() && menus == os_menus();
+}
 
 /* A patch is made here first: the DMA never finds a half finished one */
 static uint16_t *stage;
@@ -133,7 +141,7 @@ bool layer_patch(LayerPatch *p, void (*draw)(void))
     p->draw = draw;
     if (p->behind) wants_base = true;
     if (elsewhere(p)) { p->on = false; return false; }      /* TI-OS paints the whole picture anew: nothing to put back */
-    if ((p->where || p->behind) && !gui_waits()) return false;
+    if ((p->where || p->behind) && !may_draw(p)) return false;
     const bool menu = p->behind && os_menus();
     if (menu && !base_good) return false;
     if (!p->under) {
@@ -174,7 +182,7 @@ bool layer_patch(LayerPatch *p, void (*draw)(void))
                 *s = hidden ? p->under[i] : dark(*s, darker);
             }
     uint32_t was = layer_lock();                                     /* between a screen that opens and this */
-    bool go = !hub->screens && !elsewhere(p) && (!(p->where || p->behind) || gui_waits());
+    bool go = !hub->screens && !elsewhere(p) && (!(p->where || p->behind) || may_draw(p));
     if (go) {
         for (int y = 0, i = 0; y < p->h; ++y) {
             uint16_t *r = ROW(pic, p, y);
@@ -285,7 +293,7 @@ bool patches_keep(void)
         if (!looked_after(p)) continue;
         any = true;
         if (elsewhere(p)) { p->on = false; continue; }
-        if (!gui_waits()) continue;
+        if (!may_draw(p)) continue;
         const uint16_t *pic = (const uint16_t *)(uintptr_t)os_picture();
         static LayerPatch *under_pointer;
         bool in_it = p->click && within(ptr_x, ptr_y, p->x, p->y, p->w, p->h) && layer_ms() - ptr_shown < 50;
