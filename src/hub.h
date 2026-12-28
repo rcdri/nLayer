@@ -8,7 +8,7 @@
 #include <libndls.h>
 
 #define HUB_MAGIC 0x5259414cu            /* "LAYR" */
-#define HUB_VERSION 3u
+#define HUB_VERSION 4u
 #define HUB_WAKE  0x4c57u                /* an event of type 0 with this for a key says only that there is something to do */
 
 typedef struct HubApp {                  /* one for each program, in its own memory */
@@ -19,6 +19,9 @@ typedef struct HubApp {                  /* one for each program, in its own mem
     void (*event)(struct HubApp *, struct s_ns_event *);
     void (*opened)(struct HubApp *);     /* its file has been opened again */
     bool (*leave)(struct HubApp *);      /* from the GUI task: come to an end; false: it cannot now */
+    void (*show)(struct HubApp *);       /* open its screen, as the user would */
+    const char *name;
+    volatile uint32_t screen;            /* its screen is open */
     volatile uint32_t gone;              /* nothing calls it any more: its block can go when its workers are back */
     void *block;
 } HubApp;
@@ -41,6 +44,8 @@ typedef struct Hub {
     LayerPatch *volatile focus;          /* the one that gets the keys, of all programs */
     volatile uint32_t depth;             /* how many events are being looked at, one inside the other */
     volatile uint32_t screens;           /* open ones, of all programs */
+    bool (*volatile over)(struct s_ns_event *);     /* sees the events first while a screen is open (layer_over_screens) */
+    volatile uint32_t leave;             /* the screen that is open has to close */
     void *gui;                           /* TI-OS's GUI task */
     void *(*current_task)(void);
     void (*free)(void *);

@@ -75,7 +75,7 @@ typedef enum {
     LAYER_NOTHING,                  /* the time is up */
     LAYER_KEY,                      /* a key; arrows repeat while they are held */
     LAYER_CLICK,                    /* the pad, with TI-OS's pointer at x, y */
-    LAYER_LEAVE                     /* the screen has to close now: TI-OS goes to sleep, or a computer waits for it */
+    LAYER_LEAVE                     /* the screen has to close now: TI-OS goes to sleep, a computer waits for it, or the user goes to another program (nTabs) */
 } LayerWhat;
 typedef struct {
     LayerWhat what;
@@ -92,6 +92,10 @@ uint16_t *layer_canvas(void);               /* 320 x 240, RGB565 */
 const uint16_t *layer_under(void);          /* TI-OS's picture */
 void layer_show(void);
 LayerInput layer_input(unsigned wait_ms);
+/* For a program that looks after the others, one at a time: while the screen of any nLayer program is open FN sees TI-OS's events first (true: nobody
+ * else does). If it takes long: layer_pump() has the events that have come meanwhile go round. */
+void layer_over_screens(bool (*fn)(struct s_ns_event *e));
+void layer_pump(void);
 
 /* -------------------------------------------------------------------- something that is always there
  * A patch lies over what TI-OS shows. Call layer_patch() again and again (in tick): DRAW gets TI-OS's own

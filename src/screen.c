@@ -410,6 +410,7 @@ static void watch_pointer(void)
 void screen_event(struct s_ns_event *e)
 {
     unsigned key = e->key & 0xFFFFu, type = e->type & 0xFFu;
+    if (hub->over && hub->over(e)) { e->type = 0; return; }
     if ((type == 8 || type == 0x10) && (key == 0xAA || key == 0xAB)) {                  /* Ctrl and Shift: TI-OS shows them at the top */
         keep(e);
         e->type = 0;
@@ -508,6 +509,8 @@ bool layer_open(void)
     last_move = last_shown = opened - 5000;
     open_ = true;
     uint32_t was = layer_lock();
+    own.screen = 1;
+    hub->leave = 0;
     ++hub->screens;                                             /* no patch is drawn from here on */
     layer_unlock(was);
     pump();                                                     /* what TI-OS still paints before its next event belongs in the picture */
@@ -532,6 +535,9 @@ static void show(const uint16_t *what)
 }
 void layer_show(void) { if (open_) show(canvas); }
 
+void layer_over_screens(bool (*fn)(struct s_ns_event *)) { if (hub) hub->over = fn; }
+void layer_pump(void) { pump(); }
+
 LayerInput layer_input(unsigned wait_ms)
 {
     static const LayerInput nothing, go = {.what = LAYER_LEAVE};
@@ -540,7 +546,7 @@ LayerInput layer_input(unsigned wait_ms)
     for (uint32_t t0 = layer_ms();;) {
         pump();
         if (in_rd != in_wr) return in[in_rd++ % NIN];
-        if (leave || layer_quitting()) return go;
+        if (leave || hub->leave || layer_quitting()) return go;
         uint32_t now = layer_ms();
         if (now - looked > 300) { looked = now; arrow(true); }
         if (now - t0 >= wait_ms) return nothing;
@@ -568,6 +574,8 @@ void layer_close(void)
     open_ = false;
     uint32_t was = layer_lock();
     --hub->screens;
+    own.screen = 0;
+    hub->leave = 0;
     layer_unlock(was);
     for (int i = 0; i < nkept; ++i) os->send_event(&kept[i]);
     nkept = 0;

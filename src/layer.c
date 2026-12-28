@@ -115,6 +115,8 @@ static void on_event(HubApp *a, struct s_ns_event *e)
     inside = false;
 }
 
+/* like the user: by its file, or else its first hotkey */
+static void on_show(HubApp *a) { (void)a; void (*fn)(void) = app->open ? app->open : nhot ? hot[0].fn : NULL; if (fn) layer_call((void (*)(void *))(void *)fn, NULL); }
 static void on_opened(HubApp *a) { (void)a; if (app->open) layer_call((void (*)(void *))(void *)app->open, NULL); }
 
 /* -------------------------------------------------------------------------------- the program's task */
@@ -166,6 +168,7 @@ void layer_quit(void)
 }
 bool layer_quitting(void) { return quitting; }
 
+extern uint32_t __bss_start[];
 static bool leave_now(HubApp *a)
 {
     if (hub->screens || a->gone) return false;
@@ -180,6 +183,7 @@ static bool leave_now(HubApp *a)
         if (waited || layer_ms() - t0 >= 1000) { waited = true; return false; }
         layer_sleep(10);
     }
+    if (hub->over && (uintptr_t)hub->over - (uintptr_t)&_start < (uintptr_t)__bss_start - (uintptr_t)&_start) hub->over = NULL;
     patches_drop();
     if (app->stop) app->stop();
     running = false;
@@ -240,7 +244,6 @@ static void say(const char *what)
 }
 
 /* The program as it was loaded, the same wherever that is: addresses in it count from its beginning */
-extern uint32_t __bss_start[];
 static uint32_t sum_up(void)
 {
     uint32_t from = (uint32_t)(uintptr_t)&_start, to = (uint32_t)(uintptr_t)__bss_start, sum = 2166136261u;
@@ -275,6 +278,8 @@ int layer_main(const LayerApp *a)
     own.event = on_event;
     own.opened = on_opened;
     own.leave = leave_now;
+    own.show = on_show;
+    own.name = app->name;
 
     for (HubApp *o = hub->first; o; o = o->next) {
         if (o->gone || o->id != own.id) continue;
