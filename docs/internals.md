@@ -27,6 +27,14 @@ screen closes.
 TI-OS draws into a picture in memory, a DMA copies it to the display 10 times a second. The DMA does not see the data cache, and TI-OS cleans nothing
 for it. So everything that nLayer reads or writes there is written back and thrown out of the cache at once.
 
+## Layers with a place
+TI-OS writes down which view it shows (home, document, Scratchpad, page sorter, file browser) before it paints the first pixel of it, and paints whole
+pictures. So a patch with `where` only has to stop: the new picture covers it, nothing has to be put back. It is drawn only while TI-OS's GUI task
+waits for an event, never into a half painted picture, and looked at every 10 ms, because TI-OS paints everything anew for each arrow key.
+
+When a menu or dialog opens, TI-OS darkens the picture to about 15/16 and puts the menu on it. For `behind`, nLayer keeps the picture from before each key
+or click: where the new one is not just a darker copy, there is the menu. When a menu opens a second one, the patch may disappear altogether.
+
 ## Tasks and the C library
 Ndless's system call handler keeps its return address in two global words, so two tasks must not be in it at once. `src/direct.c` therefore calls
 TI-OS's functions directly for memory, files and folders.

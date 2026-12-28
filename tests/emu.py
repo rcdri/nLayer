@@ -114,7 +114,14 @@ def after(c):
         assert c.put(f, '/Examples/other.tns'); c.wait(500); c.key('enter'); c.wait(5000); c.pic(); c.key('esc'); c.wait(300); c.key('esc'); c.wait(300); c.key('on'); c.wait(1500); c.pic()
     assert c.clock(); c.ctrl('menu'); assert c.watch(); c.key('esc'); c.wait(600); c.ctrl('doc'); assert c.hello(); c.key('del'); c.wait(1000); c.ctrl('doc'); assert not c.hello(); assert c.clock()
 
-TESTS = {'files': (files, START), 'after': (after, START), 'basics': (basics, START), 'two': (two, START), 'unload': (unload, START), 'update': (update, START), 'corner': (corner, START), 'link': (link, START),
+def places(c):
+    """the home clock: only on the home screen, under its menus, and nothing of it stays behind"""
+    card = lambda im: im.getpixel((100, 150)); blue = lambda: near(card(c.pic()), (17, 48, 115))
+    c.install('home'); c.cmd('unplug'); c.wait(800); assert not blue(); c.key('on'); c.wait(1500); assert blue()
+    c.key('5'); c.wait(1000); assert near(card(c.pic()), (255, 255, 255)), 'the menu is not on top'; c.key('esc'); c.wait(800); assert blue()
+    for k in ('a', '2', '1'): c.key(k); c.wait(2000); assert near(card(c.pic()), (255, 255, 255)) or not blue(), k; c.key('esc'); c.wait(500); c.key('on'); c.wait(1500); assert blue(), k
+
+TESTS = {'places': (places, START), 'files': (files, START), 'after': (after, START), 'basics': (basics, START), 'two': (two, START), 'unload': (unload, START), 'update': (update, START), 'corner': (corner, START), 'link': (link, START),
          'standby': (standby, START), 'crowd': (crowd, START), 'ntune': (beside, os.environ.get('NTUNE_START')), 'ndrive': (beside, os.environ.get('NDRIVE_START'))}
 def run(name):
     fn, snap = TESTS[name]

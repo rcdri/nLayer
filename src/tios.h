@@ -46,6 +46,7 @@ typedef struct {
     uint32_t ticks, tick_num, tick_den;      /* ms = ticks * num / den */
     uint32_t heap;                           /* the address of the pool */
     uint32_t pointer, awake, shape, busy, touch, shown;
+    uint32_t gui;                            /* points to the GUI's state: + 0x6e4 what is shown, there + 0x1c the view. The next word: open menus and dialogs */
 } OsData;
 
 extern const OsCalls *os;                    /* NULL: not a TI-OS that is known */
@@ -53,6 +54,8 @@ extern const OsData *osd;
 bool os_find(void);
 
 #define R32(a) (*(volatile uint32_t *)(uintptr_t)(a))
+int os_view(void);                           /* 0 home, 1 document, 2 Scratchpad, 3 page sorter, 4 file browser; -1: unknown */
+unsigned os_menus(void);                     /* how many menus, dialogs and lists are open on top of it */
 bool os_heap_block(uintptr_t at, uintptr_t *from, uintptr_t *to);    /* the block of TI-OS's heap that holds AT */
 void os_sync_code(const void *p, size_t n);  /* after writing code */
 void os_flush(const void *p, size_t n);      /* write back and forget what the data cache has of it */

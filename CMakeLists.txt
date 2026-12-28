@@ -5,7 +5,7 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR}/cmake)
 include(nLayer)
 
 if(PROJECT_IS_TOP_LEVEL)
-    foreach(program examples/hello examples/clock tests/files)
+    foreach(program examples/hello examples/clock examples/home tests/files)
         cmake_path(GET program FILENAME example)
         add_nspire_program(${example} SOURCES ${program}.c NAME "${example}" AUTHOR "rcdri"
             GENZEHN_FLAGS --240x320-support true --uses-lcd-blit false GC_SECTIONS)

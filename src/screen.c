@@ -27,15 +27,116 @@ static void refresh(void)
 }
 
 /* ---------------------------------------------------------------------------------------- patches */
-static uint16_t stage[LAYER_W * 40];         /* a patch is made here first: the DMA never finds a half finished one */
 #define ROW(img, p, y_) ((img) + ((p)->y + (y_)) * LAYER_W + (p)->x)
+extern void *malloc(size_t);
+extern void free(void *);
+
+unsigned layer_where(void) { int v = os_find() ? os_view() : -1; return v < 0 ? 0 : 1u << v; }
+bool layer_menu(void) { return os_find() && os_menus(); }
+static bool elsewhere(const LayerPatch *p) { return p->where && !(p->where & layer_where()); }
+/* TI-OS's GUI task waits for its next event: nothing is half painted */
+static bool gui_waits(void) { return ((volatile const uint8_t *)hub->gui)[24] == 4; }
+
+/* A patch is made here first: the DMA never finds a half finished one */
+static uint16_t *stage;
+static int stage_rows;
+static bool stage_for(int rows)
+{
+    if (rows <= stage_rows) return true;
+    uint16_t *m = malloc((size_t)rows * LAYER_W * sizeof *stage);
+    if (!m) return false;
+    free(stage);
+    stage = m;
+    stage_rows = rows;
+    return true;
+}
+
+/* ---- behind menus. TI-OS darkens the whole picture and puts the menu on it. What was there before is known (BASE, taken before each
+ * event that could open one): where the picture is not just darker, there is the menu. By squares of 8 x 8, filled up between the outermost
+ * ones, because a white menu may have a lot in common with a white page; at its edge pixel by pixel. */
+static uint16_t *base;
+static bool base_good, wants_base;
+static uint8_t covered[30][40];
+static int darker;                                          /* how many times */
+static uint16_t dark(uint16_t c, int times)
+{
+    while (times--) c = (uint16_t)((c >> 11) * 15 / 16 << 11 | (c >> 5 & 63) * 15 / 16 << 5 | (c & 31) * 15 / 16);
+    return c;
+}
+static bool near_to(uint16_t a, uint16_t b)
+{
+    int r = (a >> 11) - (b >> 11), g = (a >> 5 & 63) - (b >> 5 & 63), l = (a & 31) - (b & 31);
+    return r >= -1 && r <= 1 && g >= -2 && g <= 2 && l >= -1 && l <= 1;
+}
+static bool only_darker(uint16_t now, uint16_t was) { return near_to(now, dark(was, darker)); }
+
+static void find_menu(uint16_t *pic)
+{
+    static uint16_t row[LAYER_W];
+    static uint8_t n[2][30][40];
+    int fits[2] = {0, 0};
+    memset(n, 0, sizeof n);
+    for (int y = 0; y < LAYER_H; ++y) {
+        memcpy(row, pic + y * LAYER_W, sizeof row);
+        os_flush(pic + y * LAYER_W, sizeof row);
+        for (const LayerPatch *p = hub->patches; p; p = p->next)            /* TI-OS's own pixels */
+            if (p->on && y >= p->y && y < p->y + p->h)
+                for (int x = 0, i = (y - p->y) * p->w; x < p->w; ++x, ++i) if (row[p->x + x] == p->mine[i]) row[p->x + x] = p->under[i];
+        const uint16_t *b = base + y * LAYER_W;
+        for (int x = 0; x < LAYER_W; ++x) {
+            uint16_t once = dark(b[x], 1);
+            if (near_to(row[x], once)) ++fits[0]; else ++n[0][y / 8][x / 8];
+            if (near_to(row[x], dark(once, 1))) ++fits[1]; else ++n[1][y / 8][x / 8];
+        }
+    }
+    darker = fits[1] > fits[0] ? 2 : 1;                                     /* a dialog over a dialog */
+    memset(covered, 0, sizeof covered);
+    for (int y = 0; y < 30; ++y) {
+        int a = 40, z = -1;
+        for (int x = 0; x < 40; ++x) if (n[darker - 1][y][x] >= 24) { if (x < a) a = x; z = x; }
+        for (int x = a; x <= z; ++x) covered[y][x] = 1;
+    }
+    for (int x = 0; x < 40; ++x) {
+        int a = 30, z = -1;
+        for (int y = 0; y < 30; ++y) if (covered[y][x]) { if (y < a) a = y; z = y; }
+        for (int y = a; y <= z; ++y) covered[y][x] = 1;
+    }
+}
+static bool inside_menu(int x, int y)                       /* and not at its edge */
+{
+    for (int j = y / 8 - 1; j <= y / 8 + 1; ++j)
+        for (int i = x / 8 - 1; i <= x / 8 + 1; ++i)
+            if (j >= 0 && j < 30 && i >= 0 && i < 40 && !covered[j][i]) return false;
+    return true;
+}
+void patches_event(const struct s_ns_event *e)
+{
+    unsigned type = e->type & 0xFFu, cmd = e->unknown & 0xFFFFu;
+    if (!wants_base || hub->screens || os_menus() || !(type == 2 || type == 8 || (type == 0x20 && cmd != 0x1B71u && cmd != 0x1B72u))) return;
+    uint16_t *pic = (uint16_t *)(uintptr_t)os_picture();
+    if (!pic || (!base && !(base = malloc(LAYER_W * LAYER_H * sizeof *base)))) return;
+    base_good = false;                                      /* tick may be looking at it: it does not go on while this does */
+    memcpy(base, pic, LAYER_W * LAYER_H * sizeof *base);
+    os_flush(pic, LAYER_W * LAYER_H * sizeof *base);
+    for (const LayerPatch *p = hub->patches; p; p = p->next) {
+        if (!p->on) continue;
+        for (int y = 0, i = 0; y < p->h; ++y)
+            for (int x = 0; x < p->w; ++x, ++i) { uint16_t *b = ROW(base, p, y) + x; if (*b == p->mine[i]) *b = p->under[i]; }
+    }
+    base_good = true;
+}
 
 bool layer_patch(LayerPatch *p, void (*draw)(void))
 {
     volatile uint16_t *os_pic = os_picture();
-    if (!os_pic || hub->screens || p->x < 0 || p->y < 0 || p->w <= 0 || p->h <= 0 || p->h > 40 || p->x + p->w > LAYER_W || p->y + p->h > LAYER_H) return false;
+    if (!os_pic || hub->screens || p->x < 0 || p->y < 0 || p->w <= 0 || p->h <= 0 || p->x + p->w > LAYER_W || p->y + p->h > LAYER_H) return false;
+    p->draw = draw;
+    if (p->behind) wants_base = true;
+    if (elsewhere(p)) { p->on = false; return false; }      /* TI-OS paints the whole picture anew: nothing to put back */
+    if ((p->where || p->behind) && !gui_waits()) return false;
+    const bool menu = p->behind && os_menus();
+    if (menu && !base_good) return false;
     if (!p->under) {
-        extern void *malloc(size_t);
         uint16_t *m = malloc((size_t)p->w * (size_t)p->h * 4u);
         if (!m) return false;
         p->mine = m + p->w * p->h;
@@ -46,14 +147,16 @@ bool layer_patch(LayerPatch *p, void (*draw)(void))
         hub->patches = p;
         layer_unlock(was);
     }
+    if (!stage_for(p->h)) return false;
     uint16_t *pic = (uint16_t *)(uintptr_t)os_pic;
+    if (menu) find_menu(pic);
     for (int y = 0, i = 0; y < p->h; ++y) {
         const uint16_t *r = ROW(pic, p, y);
         uint16_t *s = stage + y * LAYER_W + p->x;
         for (int x = 0; x < p->w; ++x, ++i) {
             uint16_t c = r[x];
             if (!p->on || c != p->mine[i]) p->under[i] = c;          /* TI-OS has painted here since */
-            s[x] = p->under[i];
+            s[x] = menu ? ROW(base, p, y)[x] : p->under[i];
         }
         os_flush(r, (size_t)p->w * 2);
     }
@@ -63,8 +166,15 @@ bool layer_patch(LayerPatch *p, void (*draw)(void))
     draw();
     layer_target = before;
     layer_noclip();
+    if (menu)
+        for (int y = 0, i = 0; y < p->h; ++y)
+            for (int x = 0; x < p->w; ++x, ++i) {
+                uint16_t *s = stage + y * LAYER_W + p->x + x;
+                bool hidden = inside_menu(p->x + x, p->y + y) || !only_darker(p->under[i], ROW(base, p, y)[x]);
+                *s = hidden ? p->under[i] : dark(*s, darker);
+            }
     uint32_t was = layer_lock();                                     /* between a screen that opens and this */
-    bool go = !hub->screens;
+    bool go = !hub->screens && !elsewhere(p) && (!(p->where || p->behind) || gui_waits());
     if (go) {
         for (int y = 0, i = 0; y < p->h; ++y) {
             uint16_t *r = ROW(pic, p, y);
@@ -78,9 +188,38 @@ bool layer_patch(LayerPatch *p, void (*draw)(void))
     return go;
 }
 
+static bool own_patch(const LayerPatch *p)
+{
+    static uintptr_t from, to;
+    if (!to && !os_heap_block((uintptr_t)&own, &from, &to)) return false;
+    return (uintptr_t)p >= from && (uintptr_t)p < to;
+}
+/* TI-OS paints its whole picture for each arrow key. A patch that belongs to a screen should not blink then: it is looked at every 10 ms */
+bool patches_keep(void)
+{
+    bool any = false;
+    if (hub->screens) return false;
+    for (LayerPatch *p = hub->patches; p; p = p->next) {
+        if (!(p->where || p->behind) || !p->draw || !own_patch(p)) continue;
+        any = true;
+        if (elsewhere(p)) { p->on = false; continue; }
+        if (!gui_waits()) continue;
+        const uint16_t *pic = (const uint16_t *)(uintptr_t)os_picture();
+        bool there = p->on && pic;
+        for (int k = 0; k < 64 && there; ++k) {
+            int i = (int)((unsigned)k * 2654435u % (unsigned)(p->w * p->h));
+            const uint16_t *at = ROW(pic, p, i / p->w) + i % p->w;
+            there = *at == p->mine[i];
+            os_flush(at, 2);
+        }
+        if (!there && layer_patch(p, p->draw)) refresh();
+    }
+    return any;
+}
+
 static void lift(const LayerPatch *p, uint16_t *img)
 {
-    if (!p->on) return;
+    if (!p->on || elsewhere(p)) return;
     for (int y = 0, i = 0; y < p->h; ++y) {
         uint16_t *r = ROW(img, p, y);
         for (int x = 0; x < p->w; ++x, ++i) if (r[x] == p->mine[i]) r[x] = p->under[i];
@@ -93,7 +232,7 @@ void patches_lift(uint16_t *picture)
 }
 void layer_patch_off(LayerPatch *p)
 {
-    extern void free(void *);
+    p->draw = NULL;
     if (!p->under) return;
     uint32_t was = layer_lock();
     volatile uint16_t *pic = os_picture();
@@ -107,11 +246,15 @@ void layer_patch_off(LayerPatch *p)
 }
 void patches_drop(void)
 {
-    uintptr_t from, to;
     for (LayerPatch *p = hub->patches, *next; p; p = next) {
         next = p->next;
-        if (os_heap_block((uintptr_t)&own, &from, &to) && (uintptr_t)p >= from && (uintptr_t)p < to) layer_patch_off(p);
+        if (own_patch(p)) layer_patch_off(p);
     }
+    free(stage);
+    free(base);
+    stage = base = NULL;
+    stage_rows = 0;
+    base_good = wants_base = false;
 }
 
 /* ------------------------------------------------------------------------- what comes in meanwhile */

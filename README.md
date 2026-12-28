@@ -28,7 +28,9 @@ int main(void)
 
 * **Popups and screens** over any TI-OS app: `layer_open`, `layer_input`, `layer_show`, `layer_close`. TI-OS's tasks and all other
   resident programs go on meanwhile. When TI-OS goes to sleep or a computer wants a file, `layer_input` says `LAYER_LEAVE`.
-* **Patches**: something small that is always there, like a clock or a progress line (`layer_patch`).
+* **Patches**: something that is always there, like a clock or a progress line (`layer_patch`).
+* **Layers with a place**: a patch can belong to one screen, say `.where = LAYER_HOME`, and is gone as soon as a document, the Scratchpad or the
+  file browser opens. With `.behind = true` TI-OS's menus and dialogs lie on top of it, and it gets darker with the page.
 * **Hotkeys** anywhere in TI-OS (`layer_hotkey`), a **hot corner** (`layer_corner`), or every event (`LayerApp.event`).
 * **A task of its own** for each program (`LayerApp.tick`), in which files and `malloc` work, too.
 * **Unloading** (`layer_quit`): the memory comes back. Opening a new build replaces the one that runs, without a restart.
@@ -56,7 +58,7 @@ layer_program(mine)
 * In `tick` use the C library and nLayer, nothing else of Ndless's: its system calls cannot be made from two tasks.
 * Free in `stop` what you got from `malloc`, and close your files. A `LayerPatch` must be `static`.
 
-Examples: `examples/hello.c`, the smallest popup, and `examples/clock.c`, a clock over TI-OS with a stopwatch, hot corner and hotkey.
+Examples: `examples/hello.c`, the smallest popup, `examples/home.c`, a clock that lives on the home screen, and `examples/clock.c`, a clock over TI-OS with a stopwatch, hot corner and hotkey.
 To build them: `cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=... -DCMAKE_PREFIX_PATH=...` as for any program with that SDK.
 
 ## Tests

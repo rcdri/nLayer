@@ -18,7 +18,8 @@ static const OsCalls calls_640_t = {
 static const OsData data_640_t = {
     .event_site = 0x102ffed4, .event_was = {0xe1a05000, 0xe1a00004}, .event_skip = 0x102ffee0,
     .display = 0x113c1b48, .queue = 0x1140a818, .ticks = 0x1147c234, .tick_num = 2625, .tick_den = 256, .heap = 0x113260e8,
-    .pointer = 0x113c3868, .awake = 0x1140a698, .shape = 0x1148d1fc, .busy = 0x113c4a90, .touch = 0x1144dcb8, .shown = 0x11488ab8};
+    .pointer = 0x113c3868, .awake = 0x1140a698, .shape = 0x1148d1fc, .busy = 0x113c4a90, .touch = 0x1144dcb8, .shown = 0x11488ab8,
+    .gui = 0x113c66cc};
 /* How these functions begin, to know the build by, and the places that name the data. get_event's beginning is not among them: other
  * frameworks (nKits') change that one, and nLayer lives beside them. */
 static const uint32_t marks_640_t[][3] = {
@@ -45,7 +46,8 @@ static const OsCalls calls_640 = {
 static const OsData data_640 = {
     .event_site = 0x102ff964, .event_was = {0xe1a05000, 0xe1a00004}, .event_skip = 0x102ff970,
     .display = 0x11362b48, .queue = 0x113ab818, .ticks = 0x1141d22c, .tick_num = 2625, .tick_den = 256, .heap = 0x112c72a0,
-    .pointer = 0x11364868, .awake = 0x113ab698, .shape = 0x1142e1f4, .busy = 0x11365a90, .touch = 0x113eecb0, .shown = 0x11429ab0};
+    .pointer = 0x11364868, .awake = 0x113ab698, .shape = 0x1142e1f4, .busy = 0x11365a90, .touch = 0x113eecb0, .shown = 0x11429ab0,
+    .gui = 0x113676cc};
 static const uint32_t marks_640[][3] = {
     {0x10420100, 0xe92d4030, 0xe2505000}, {0x109abd6c, 0xeae5f0b2, 0xe92d4010}, {0x10420184, 0xe92d41f0, 0xe2715001},
     {0x1042359c, 0xe92d40f0, 0xe1a07000}, {0x10423740, 0xe92d45f8, 0xe2534000}, {0x10423bd4, 0xe92d47f0, 0xe2534000},
@@ -101,10 +103,19 @@ void os_sync_code(const void *p, size_t n)
     LINES(p, n, a) __asm__ volatile("mcr p15, 0, %0, c7, c5, 1" ::"r"(a) : "memory");
 }
 
+/* ---- what TI-OS shows. The view changes before the first pixel of the new picture is there */
+#define SANE(p) ((p) >= 0x11000000u && (p) < 0x14000000u && !((p) & 3u))
+int os_view(void)
+{
+    uint32_t state = R32(osd->gui), shown = SANE(state) ? R32(state + 0x6e4) : 0;
+    int view = SANE(shown) ? *(volatile const uint8_t *)(uintptr_t)(shown + 0x1c) : -1;
+    return view <= 4 ? view : -1;
+}
+unsigned os_menus(void) { uint32_t n = R32(osd->gui + 4); return n < 100 ? n : 0; }
+
 /* ---- the heap: a ring of blocks in the order of their addresses, each beginning with the next one's address */
 bool os_heap_block(uintptr_t at, uintptr_t *from, uintptr_t *to)
 {
-#define SANE(p) ((p) >= 0x11000000u && (p) < 0x14000000u && !((p) & 3u))
     uint32_t pool = R32(osd->heap);
     if (!SANE(pool) || R32(pool + 20) != 0x44594e41u) return false;     /* "DYNA" */
     bool found = false;

@@ -93,14 +93,24 @@ const uint16_t *layer_under(void);          /* TI-OS's picture */
 void layer_show(void);
 LayerInput layer_input(unsigned wait_ms);
 
-/* -------------------------------------------------------------- something small that is always there
- * A patch lies over whatever TI-OS shows. Call layer_patch() again and again (in tick): DRAW gets TI-OS's own
- * pixels to draw over. Nothing happens while a screen of an nLayer program is open. */
+/* -------------------------------------------------------------------- something that is always there
+ * A patch lies over what TI-OS shows. Call layer_patch() again and again (in tick): DRAW gets TI-OS's own
+ * pixels to draw over. Nothing happens while a screen of an nLayer program is open.
+ *
+ * WHERE: only there, for example LAYER_HOME, or LAYER_HOME | LAYER_BROWSER. When the user goes somewhere else the patch
+ * is gone at once, and it comes back with that screen. 0: everywhere.
+ * BEHIND: TI-OS's menus and dialogs cover it, and it gets darker with the rest of the picture. Otherwise it is on top of them. */
+enum { LAYER_HOME = 1, LAYER_DOCUMENT = 2, LAYER_SCRATCHPAD = 4, LAYER_PAGES = 8, LAYER_BROWSER = 16 };
+unsigned layer_where(void);                 /* which of these TI-OS shows now; 0: unknown */
+bool layer_menu(void);                      /* is a menu or dialog of TI-OS's open? */
 typedef struct LayerPatch {
     int16_t x, y, w, h;
+    uint8_t where;
+    bool behind;
     /* nLayer's own */
     struct LayerPatch *next;
     uint16_t *under, *mine;
+    void (*draw)(void);
     bool on;
 } LayerPatch;
 bool layer_patch(LayerPatch *p, void (*draw)(void));        /* DRAW is called with the canvas functions below set to the patch */

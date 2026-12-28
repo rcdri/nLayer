@@ -8,7 +8,7 @@
 #include <libndls.h>
 
 #define HUB_MAGIC 0x5259414cu            /* "LAYR" */
-#define HUB_VERSION 1u
+#define HUB_VERSION 2u
 #define HUB_WAKE  0x4c57u                /* an event of type 0 with this for a key says only that there is something to do */
 
 typedef struct HubApp {                  /* one for each program, in its own memory */

@@ -101,6 +101,7 @@ static void on_event(HubApp *a, struct s_ns_event *e)
 {
     if (!running) return;
     if (layer_is_open()) { screen_event(e); return; }
+    patches_event(e);
     if (inside) return;
     inside = true;
     if (quitting && !hub->screens) leave_now(a);
@@ -124,7 +125,7 @@ static void tick_loop(void *arg)
         if (app->tick) app->tick();
         if (own_awake_needed()) own_wake();     /* the last one may have been lost: another framework's program had the event task */
         for (unsigned left = app->tick_ms ? app->tick_ms : 100; left && !quitting;) {       /* a long pause must not hold up the end */
-            unsigned step = left < 200 ? left : 200;
+            unsigned most = patches_keep() ? 10 : 200, step = left < most ? left : most;
             layer_sleep(step);
             left -= step;
         }
