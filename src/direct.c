@@ -109,17 +109,24 @@ int __wrap__open(const char *path, int flags, int perm)
 {
     if (!direct) return __real__open(path, flags, perm);
     static char taken;
+    /* fopen's modes say less than open's flags: is it there already, may it be made, does it lose what is in it? */
+    struct nuc_stat st;
+    bool there = os->stat(path, &st) >= 0;
+    int how = flags & O_ACCMODE;
+    if (there && (flags & O_CREAT) && (flags & O_EXCL)) return fail(EEXIST);
+    if (!there && !(flags & O_CREAT)) return fail(ENOENT);
+    bool empty = !there || ((flags & O_TRUNC) && how != O_RDONLY);
+    const char *mode = flags & O_APPEND ? (how == O_RDWR ? "a+b" : "ab") : empty ? "w+b" : how == O_RDONLY ? "rb" : "r+b";
     int k = 0;
     uint32_t was = layer_lock();
     while (k < NFD && file[k]) ++k;
     if (k < NFD) file[k] = &taken;
     layer_unlock(was);
     if (k == NFD) return fail(EMFILE);
-    int how = flags & O_ACCMODE;
-    const char *mode = flags & O_APPEND ? (how == O_RDWR ? "a+b" : "ab") : how == O_WRONLY ? "wb" : how == O_RDWR ? (flags & O_TRUNC ? "w+b" : "r+b") : "rb";
+    if ((flags & O_APPEND) && there && (flags & O_TRUNC)) { void *t = os->fopen(path, "wb"); if (t) os->fclose(t); }
     void *f = os->fopen(path, mode);
     file[k] = f;
-    return f ? FD0 + k : fail(ENOENT);
+    return f ? FD0 + k : fail(EACCES);
 }
 int __wrap__close(int fd)
 {

@@ -45,7 +45,7 @@ typedef struct {
 int layer_main(const LayerApp *app);        /* from main(): "return layer_main(&app);" */
 bool layer_supported(void);                 /* is this a TI-OS that nLayer knows? */
 void layer_quit(void);                      /* unload the program and give its memory back, as soon as possible */
-bool layer_quitting(void);                  /* for a tick that takes long: come back if this is true */
+bool layer_quitting(void);                  /* for a tick that takes long: come back if this is true. Until it does the program stays loaded */
 
 /* ------------------------------------------------------------------------------- keys, time, tasks */
 enum { LAYER_SHIFT = 1, LAYER_CTRL = 2 };

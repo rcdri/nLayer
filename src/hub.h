@@ -8,7 +8,7 @@
 #include <libndls.h>
 
 #define HUB_MAGIC 0x5259414cu            /* "LAYR" */
-#define HUB_VERSION 2u
+#define HUB_VERSION 3u
 #define HUB_WAKE  0x4c57u                /* an event of type 0 with this for a key says only that there is something to do */
 
 typedef struct HubApp {                  /* one for each program, in its own memory */
@@ -38,6 +38,7 @@ typedef struct Hub {
     HubApp *volatile first;
     HubWorker *volatile workers;
     LayerPatch *volatile patches;
+    LayerPatch *volatile focus;          /* the one that gets the keys, of all programs */
     volatile uint32_t depth;             /* how many events are being looked at, one inside the other */
     volatile uint32_t screens;           /* open ones, of all programs */
     void *gui;                           /* TI-OS's GUI task */

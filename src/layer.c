@@ -170,9 +170,15 @@ static bool leave_now(HubApp *a)
 {
     if (hub->screens || a->gone) return false;
     quitting = true;
-    for (HubWorker *w = hub->workers; w;) {                 /* the task first: nothing it uses may go under its feet */
-        if (w->owner == a) layer_sleep(10);
-        else w = w->next;
+    /* the task first: nothing it uses may go under its feet. This is TI-OS's own task, so it waits a second once, for a tick that is nearly
+     * done; after that every event only looks (there is one each second at least) and TI-OS can be used meanwhile */
+    static bool waited;
+    for (uint32_t t0 = layer_ms();;) {
+        HubWorker *w = hub->workers;
+        while (w && w->owner != a) w = w->next;
+        if (!w) break;
+        if (waited || layer_ms() - t0 >= 1000) { waited = true; return false; }
+        layer_sleep(10);
     }
     patches_drop();
     if (app->stop) app->stop();
@@ -276,7 +282,7 @@ int layer_main(const LayerApp *a)
             if (!nl_isstartup()) o->opened(o);
             return 0;
         }
-        if (!o->leave(o)) { say("%s: close its screen first, then open the new version."); return 1; }
+        if (!o->leave(o)) { say("%s: the old version is still busy. Close its screen, or try again in a moment."); return 1; }
         break;                                                      /* the hub frees it, now or after the next event */
     }
     hub->sweep(hub);

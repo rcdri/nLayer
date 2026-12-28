@@ -134,8 +134,20 @@ def touch(c):
     c.key('a'); c.wait(1500); assert view() == 2, 'TI-OS does not get its keys back'
     c.key('on'); c.wait(1500); click(220, 82); c.wait(1500); assert view() == 4, 'TI-OS does not get its clicks'
     g = os.path.join(OUT, 'note.txt'); assert c.get('/ndless/note.txt.tns', g) and open(g).read() == 'ab1', open(g).read()
+def slow(c):
+    """a tick that does not end is unloaded when it does, and TI-OS can be used until then"""
+    view = lambda: c.mem(c.peek(c.peek(0x113c66cc) + 0x6e4) + 0x1c, 1)[0]
+    free = lambda: c.peek(c.peek(0x113260e8) + 0x2c)
+    c.install('slow'); c.key('on'); c.wait(1500); c.ctrl('doc'); a = free(); c.wait(1000); c.key('a'); c.wait(1200); assert view() == 2, 'TI-OS stands still'
+    c.key('on'); c.wait(21000); b = free(); print('   came back:', b - a); assert b - a > 30000, 'still loaded'
+def keys(c):
+    """the keys go to the layer that was clicked last, whichever program came first"""
+    view = lambda: c.mem(c.peek(c.peek(0x113c66cc) + 0x6e4) + 0x1c, 1)[0]
+    c.install('note'); c.install('home'); c.cmd('unplug'); c.wait(800); c.key('on'); c.wait(1500)
+    for x, y in ((150, 220), (100, 110)): c.wake(); assert c.move_to(x, y); c.wait(100); c.press(); c.wait(400); c.pic()
+    c.key('a'); c.wait(1500); assert view() == 2, 'the note still has the keys'
 
-TESTS = {'touch': (touch, START), 'places': (places, START), 'files': (files, START), 'after': (after, START), 'basics': (basics, START), 'two': (two, START), 'unload': (unload, START), 'update': (update, START), 'corner': (corner, START), 'link': (link, START),
+TESTS = {'slow': (slow, START), 'keys': (keys, START), 'touch': (touch, START), 'places': (places, START), 'files': (files, START), 'after': (after, START), 'basics': (basics, START), 'two': (two, START), 'unload': (unload, START), 'update': (update, START), 'corner': (corner, START), 'link': (link, START),
          'standby': (standby, START), 'crowd': (crowd, START), 'ntune': (beside, os.environ.get('NTUNE_START')), 'ndrive': (beside, os.environ.get('NDRIVE_START'))}
 def run(name):
     fn, snap = TESTS[name]

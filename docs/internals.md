@@ -11,9 +11,10 @@ The code runs from a copy, so it may call nothing outside itself; `tools/check_h
 Whoever changes a struct in `src/hub.h` has to raise `HUB_VERSION`: programs with different ones refuse to run together.
 
 ## Unloading
-`layer_quit()` sets a flag. At the next event the program waits for its task to come back, takes its patches off the screen, calls `stop` and marks
-itself as gone. The hub frees its memory when no event is being looked at any more. TI-OS's tasks are never deleted: they wait in the hub's code
-for the next program that wants one.
+`layer_quit()` sets a flag. At the next event the program waits for its task to come back (a second at most, then it looks again with each
+event, so that a slow `tick` does not hold up TI-OS), takes its patches off the screen, calls `stop` and marks
+itself as gone. The hub frees its memory when no event is being looked at any more. TI-OS's tasks are never deleted: they wait in the hub's code,
+with their stacks, for the next program that wants one with that priority and no larger a stack. So what does not come back is one stack for each kind.
 
 Opening another build (another version, or other code: a checksum tells) asks the old one to leave first.
 

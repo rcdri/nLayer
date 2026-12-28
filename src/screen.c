@@ -205,7 +205,6 @@ static bool own_patch(const LayerPatch *p)
 /* TI-OS paints its whole picture for each arrow key. A patch that belongs to a screen should not blink then: it is looked at every 10 ms */
 static uint32_t ptr_moved, ptr_shown;                       /* layer_ms() when it last did, and was */
 static int ptr_x, ptr_y;
-static LayerPatch *focus;
 static bool looked_after(const LayerPatch *p) { return (p->where || p->behind || p->click || p->key) && p->draw && own_patch(p); }
 static bool clickable(const LayerPatch *p) { return p->click && p->on && !elsewhere(p) && !(p->behind && os_menus()); }
 static bool within(int x, int y, int left, int top, int w, int h) { return x >= left && x < left + w && y >= top && y < top + h; }
@@ -213,11 +212,13 @@ static bool within(int x, int y, int left, int top, int w, int h) { return x >= 
 void layer_redraw(LayerPatch *p) { p->dirty = true; }
 void layer_focus(LayerPatch *p)
 {
-    if (focus) focus->dirty = true;
-    focus = p;
+    if (!hub) return;
+    LayerPatch *was = hub->focus;
+    if (was) was->dirty = true;
+    hub->focus = p;
     if (p) p->dirty = true;
 }
-bool layer_focused(const LayerPatch *p) { return p && p == focus; }
+bool layer_focused(const LayerPatch *p) { return p && hub && p == hub->focus; }
 bool layer_over(const LayerPatch *p, int x, int y, int w, int h)
 {
     int px_, py_;
@@ -248,19 +249,19 @@ bool patches_input(struct s_ns_event *e)
             if (!own_patch(p) || !clickable(p) || !within(x, y, p->x, p->y, p->w, p->h)) continue;
             fill(&in, LAYER_CLICK, e, x, y);
             if (!p->click(&in)) continue;
-            if (focus != p) layer_focus(p->key ? p : NULL);
+            if (hub->focus != p) layer_focus(p->key ? p : NULL);
             p->dirty = true;
             if (type == 2) pressed = true;
             else held[key / 32] |= 1u << key % 32;
             return true;
         }
-        if (type == 2) { if (focus) layer_focus(NULL); return false; }
+        if (type == 2) { if (hub->focus && own_patch(hub->focus)) layer_focus(NULL); return false; }
     }
-    if (type != 8 || !focus) return false;
-    if (!focus->on || elsewhere(focus) || (focus->behind && os_menus()) || key == LAYER_KEY_HOME) { layer_focus(NULL); return false; }
+    LayerPatch *p = hub->focus;
+    if (type != 8 || !p || !own_patch(p)) return false;             /* another program's gets its keys there */
+    if (!p->on || elsewhere(p) || (p->behind && os_menus()) || key == LAYER_KEY_HOME) { layer_focus(NULL); return false; }
     if (key == 0xAA || key == 0xAB || key == 0xF0) return false;                        /* Ctrl, Shift, off */
     fill(&in, LAYER_KEY, e, ptr_x, ptr_y);
-    LayerPatch *p = focus;
     bool used = p->key(&in);
     if (!used && key == LAYER_KEY_ESC) { layer_focus(NULL); used = true; }
     if (!used) return false;
@@ -328,7 +329,7 @@ void patches_lift(uint16_t *picture)
 void layer_patch_off(LayerPatch *p)
 {
     p->draw = NULL;
-    if (focus == p) focus = NULL;
+    if (hub && hub->focus == p) hub->focus = NULL;
     if (!p->under) return;
     uint32_t was = layer_lock();
     volatile uint16_t *pic = os_picture();
