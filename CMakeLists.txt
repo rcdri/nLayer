@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.24)
+project(nlayer LANGUAGES C ASM)
+find_package(Ndless 0.1 CONFIG REQUIRED)
+list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR}/cmake)
+include(nLayer)
+
+if(PROJECT_IS_TOP_LEVEL)
+    foreach(program examples/hello examples/clock tests/files)
+        cmake_path(GET program FILENAME example)
+        add_nspire_program(${example} SOURCES ${program}.c NAME "${example}" AUTHOR "rcdri"
+            GENZEHN_FLAGS --240x320-support true --uses-lcd-blit false GC_SECTIONS)
+        layer_program(${example})
+        target_compile_options(${example} PRIVATE -Wall -Wextra)
+    endforeach()
+endif()

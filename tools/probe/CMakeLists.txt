@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.24)
+project(nlayer_probe LANGUAGES C ASM)
+find_package(Ndless 0.1 CONFIG REQUIRED)
+add_nspire_program(nlayer-probe SOURCES probe.c NAME "nLayer probe" AUTHOR "rcdri" GENZEHN_FLAGS --240x320-support true --uses-lcd-blit false GC_SECTIONS)
+target_compile_options(nlayer-probe PRIVATE -marm -O2 -Wall -Wextra)
