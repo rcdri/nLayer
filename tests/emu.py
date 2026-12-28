@@ -120,8 +120,22 @@ def places(c):
     c.install('home'); c.cmd('unplug'); c.wait(800); assert not blue(); c.key('on'); c.wait(1500); assert blue()
     c.key('5'); c.wait(1000); assert near(card(c.pic()), (255, 255, 255)), 'the menu is not on top'; c.key('esc'); c.wait(800); assert blue()
     for k in ('a', '2', '1'): c.key(k); c.wait(2000); assert near(card(c.pic()), (255, 255, 255)) or not blue(), k; c.key('esc'); c.wait(500); c.key('on'); c.wait(1500); assert blue(), k
+def touch(c):
+    """buttons on a layer, typing into one, and TI-OS gets what is not for them"""
+    view = lambda: c.mem(c.peek(c.peek(0x113c66cc) + 0x6e4) + 0x1c, 1)[0]
+    def click(px, py, **k): c.wake(); assert c.move_to(px, py); c.wait(100); c.press(**k); c.wait(500); return c.pic()
+    c.install('home'); c.install('note'); c.cmd('unplug'); c.wait(800); c.key('on'); c.wait(1500)
+    blank = c.pic(); a = click(100, 115); assert a.crop((20, 130, 150, 150)).tobytes() != blank.crop((20, 130, 150, 150)).tobytes(), 'no stopwatch'
+    click(48, 140); c.wait(1000); b = c.pic(); c.wait(500); assert b.crop((15, 105, 120, 128)).tobytes() != c.pic().crop((15, 105, 120, 128)).tobytes(), 'it does not run'
+    c.wake(); c.move_to(90, 125); click(48, 140, x=2200); b = c.pic(); c.wait(500); assert b.crop((15, 105, 120, 128)).tobytes() == c.pic().crop((15, 105, 120, 128)).tobytes(), 'the edge of the pad did not stop it'
+    click(150, 220)
+    for k in ('a', 'b', '2', 'del', '1'): c.key(k); c.wait(150)
+    assert view() == 0, 'TI-OS got a key'; c.pic(); c.key('esc'); c.wait(800)
+    c.key('a'); c.wait(1500); assert view() == 2, 'TI-OS does not get its keys back'
+    c.key('on'); c.wait(1500); click(220, 82); c.wait(1500); assert view() == 4, 'TI-OS does not get its clicks'
+    g = os.path.join(OUT, 'note.txt'); assert c.get('/ndless/note.txt.tns', g) and open(g).read() == 'ab1', open(g).read()
 
-TESTS = {'places': (places, START), 'files': (files, START), 'after': (after, START), 'basics': (basics, START), 'two': (two, START), 'unload': (unload, START), 'update': (update, START), 'corner': (corner, START), 'link': (link, START),
+TESTS = {'touch': (touch, START), 'places': (places, START), 'files': (files, START), 'after': (after, START), 'basics': (basics, START), 'two': (two, START), 'unload': (unload, START), 'update': (update, START), 'corner': (corner, START), 'link': (link, START),
          'standby': (standby, START), 'crowd': (crowd, START), 'ntune': (beside, os.environ.get('NTUNE_START')), 'ndrive': (beside, os.environ.get('NDRIVE_START'))}
 def run(name):
     fn, snap = TESTS[name]

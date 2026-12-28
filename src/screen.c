@@ -195,17 +195,104 @@ static bool own_patch(const LayerPatch *p)
     return (uintptr_t)p >= from && (uintptr_t)p < to;
 }
 /* TI-OS paints its whole picture for each arrow key. A patch that belongs to a screen should not blink then: it is looked at every 10 ms */
+static uint32_t ptr_moved, ptr_shown;                       /* layer_ms() when it last did, and was */
+static int ptr_x, ptr_y;
+static LayerPatch *focus;
+static bool looked_after(const LayerPatch *p) { return (p->where || p->behind || p->click || p->key) && p->draw && own_patch(p); }
+static bool clickable(const LayerPatch *p) { return p->click && p->on && !elsewhere(p) && !(p->behind && os_menus()); }
+static bool within(int x, int y, int left, int top, int w, int h) { return x >= left && x < left + w && y >= top && y < top + h; }
+
+void layer_redraw(LayerPatch *p) { p->dirty = true; }
+void layer_focus(LayerPatch *p)
+{
+    if (focus) focus->dirty = true;
+    focus = p;
+    if (p) p->dirty = true;
+}
+bool layer_focused(const LayerPatch *p) { return p && p == focus; }
+bool layer_over(const LayerPatch *p, int x, int y, int w, int h)
+{
+    int px_, py_;
+    return clickable(p) && !hub->screens && layer_pointer(&px_, &py_) && within(px_, py_, x, y, w, h);
+}
+
+/* In TI-OS's GUI task, for what the user does while no screen of nLayer's is open */
+static void fill(LayerInput *, LayerWhat, const struct s_ns_event *, int, int);
+bool patches_input(struct s_ns_event *e)
+{
+    static uint32_t held[8];                                /* keys whose press TI-OS has not seen: it must not see them go up, either */
+    static bool pressed;
+    unsigned type = e->type & 0xFFu, key = e->key & 0xFFu;
+    LayerInput in;
+    if (type == 4 && pressed) { pressed = false; return true; }
+    if (type == 0x10 && (held[key / 32] & 1u << key % 32)) { held[key / 32] &= ~(1u << key % 32); return true; }
+    if (type != 2 && type != 8) return false;
+    int x = (int)e->cursor_x, y = (int)e->cursor_y;
+    bool click = type == 2;
+    /* an edge of the pad is an arrow key to TI-OS, but when the finger has just moved the pointer it means a click there */
+    if (type == 8 && (key & 0xCFu) == 0x07 && layer_ms() - ptr_moved < 700 && layer_ms() - ptr_shown < 1000) {    /* it is hidden by now */
+        click = true;
+        x = ptr_x;
+        y = ptr_y;
+    }
+    if (click) {
+        for (LayerPatch *p = hub->patches; p; p = p->next) {
+            if (!own_patch(p) || !clickable(p) || !within(x, y, p->x, p->y, p->w, p->h)) continue;
+            fill(&in, LAYER_CLICK, e, x, y);
+            if (!p->click(&in)) continue;
+            if (focus != p) layer_focus(p->key ? p : NULL);
+            p->dirty = true;
+            if (type == 2) pressed = true;
+            else held[key / 32] |= 1u << key % 32;
+            return true;
+        }
+        if (type == 2) { if (focus) layer_focus(NULL); return false; }
+    }
+    if (type != 8 || !focus) return false;
+    if (!focus->on || elsewhere(focus) || (focus->behind && os_menus()) || key == LAYER_KEY_HOME) { layer_focus(NULL); return false; }
+    if (key == 0xAA || key == 0xAB || key == 0xF0) return false;                        /* Ctrl, Shift, off */
+    fill(&in, LAYER_KEY, e, ptr_x, ptr_y);
+    LayerPatch *p = focus;
+    bool used = p->key(&in);
+    if (!used && key == LAYER_KEY_ESC) { layer_focus(NULL); used = true; }
+    if (!used) return false;
+    p->dirty = true;
+    held[key / 32] |= 1u << key % 32;
+    return true;
+}
+static bool pointer_moves(void)                             /* since the last time */
+{
+    int x = ptr_x, y = ptr_y;
+    bool shown = layer_pointer(&x, &y), was = layer_ms() - ptr_shown < 50;
+    bool moved = shown && (x != ptr_x || y != ptr_y);
+    if (moved) ptr_moved = layer_ms();
+    if (shown) ptr_shown = layer_ms();
+    ptr_x = x;
+    ptr_y = y;
+    return moved || shown != was;
+}
+
 bool patches_keep(void)
 {
+    static uint32_t hovered;
+    static bool stirred;
     bool any = false;
+    if (pointer_moves()) stirred = true;
+    bool hover = stirred && layer_ms() - hovered >= 30;     /* what is under the pointer may look different */
+    if (hover) { stirred = false; hovered = layer_ms(); }
     if (hub->screens) return false;
     for (LayerPatch *p = hub->patches; p; p = p->next) {
-        if (!(p->where || p->behind) || !p->draw || !own_patch(p)) continue;
+        if (!looked_after(p)) continue;
         any = true;
         if (elsewhere(p)) { p->on = false; continue; }
         if (!gui_waits()) continue;
         const uint16_t *pic = (const uint16_t *)(uintptr_t)os_picture();
-        bool there = p->on && pic;
+        static LayerPatch *under_pointer;
+        bool in_it = p->click && within(ptr_x, ptr_y, p->x, p->y, p->w, p->h) && layer_ms() - ptr_shown < 50;
+        bool there = p->on && pic && !p->dirty && !(hover && (in_it || under_pointer == p));
+        if (hover && in_it) under_pointer = p;
+        else if (hover && under_pointer == p) under_pointer = NULL;
+        p->dirty = false;
         for (int k = 0; k < 64 && there; ++k) {
             int i = (int)((unsigned)k * 2654435u % (unsigned)(p->w * p->h));
             const uint16_t *at = ROW(pic, p, i / p->w) + i % p->w;
@@ -233,6 +320,7 @@ void patches_lift(uint16_t *picture)
 void layer_patch_off(LayerPatch *p)
 {
     p->draw = NULL;
+    if (focus == p) focus = NULL;
     if (!p->under) return;
     uint32_t was = layer_lock();
     volatile uint16_t *pic = os_picture();
@@ -270,8 +358,10 @@ static int px, py;
 
 static void put(LayerWhat what, const struct s_ns_event *e, int x, int y)
 {
-    if (in_wr - in_rd >= NIN) return;
-    LayerInput *i = &in[in_wr++ % NIN];
+    if (in_wr - in_rd < NIN) fill(&in[in_wr++ % NIN], what, e, x, y);
+}
+static void fill(LayerInput *i, LayerWhat what, const struct s_ns_event *e, int x, int y)
+{
     memset(i, 0, sizeof *i);
     i->what = what;
     i->key = (uint8_t)e->key;

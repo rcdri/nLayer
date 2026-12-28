@@ -99,7 +99,12 @@ LayerInput layer_input(unsigned wait_ms);
  *
  * WHERE: only there, for example LAYER_HOME, or LAYER_HOME | LAYER_BROWSER. When the user goes somewhere else the patch
  * is gone at once, and it comes back with that screen. 0: everywhere.
- * BEHIND: TI-OS's menus and dialogs cover it, and it gets darker with the rest of the picture. Otherwise it is on top of them. */
+ * BEHIND: TI-OS's menus and dialogs cover it, and it gets darker with the rest of the picture. Otherwise it is on top of them.
+ *
+ * CLICK: the user has clicked on it, at IN->x, IN->y on the screen. True: that was meant for it. False: TI-OS is to have the click.
+ * KEY: after a click that it took, or layer_focus(), it gets the keys, too: true if it used that one, false for TI-OS. That ends with Esc
+ * (unless KEY uses it), a click somewhere else, the Home key, or when the patch goes. LAYER_KEY only.
+ * Both run in TI-OS's GUI task; DRAW is called again right after them, and while the pointer moves over a patch that has a CLICK. */
 enum { LAYER_HOME = 1, LAYER_DOCUMENT = 2, LAYER_SCRATCHPAD = 4, LAYER_PAGES = 8, LAYER_BROWSER = 16 };
 unsigned layer_where(void);                 /* which of these TI-OS shows now; 0: unknown */
 bool layer_menu(void);                      /* is a menu or dialog of TI-OS's open? */
@@ -107,14 +112,21 @@ typedef struct LayerPatch {
     int16_t x, y, w, h;
     uint8_t where;
     bool behind;
+    bool (*click)(const LayerInput *in);
+    bool (*key)(const LayerInput *in);
     /* nLayer's own */
     struct LayerPatch *next;
     uint16_t *under, *mine;
     void (*draw)(void);
     bool on;
+    volatile bool dirty;
 } LayerPatch;
 bool layer_patch(LayerPatch *p, void (*draw)(void));        /* DRAW is called with the canvas functions below set to the patch */
 void layer_patch_off(LayerPatch *p);                        /* take it away */
+void layer_redraw(LayerPatch *p);                           /* something about it has changed: DRAW again, within 10 ms */
+void layer_focus(LayerPatch *p);                            /* it gets the keys from now on; NULL: TI-OS does */
+bool layer_focused(const LayerPatch *p);
+bool layer_over(const LayerPatch *p, int x, int y, int w, int h);       /* is TI-OS's pointer in this part of the screen, and the patch there to be clicked? */
 
 /* ------------------------------------------------------------------------------------- the pointer */
 bool layer_pointer(int *x, int *y);         /* where TI-OS's is; false: hidden */

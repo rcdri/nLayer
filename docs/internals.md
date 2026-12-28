@@ -35,6 +35,9 @@ waits for an event, never into a half painted picture, and looked at every 10 ms
 When a menu or dialog opens, TI-OS darkens the picture to about 15/16 and puts the menu on it. For `behind`, nLayer keeps the picture from before each key
 or click: where the new one is not just a darker copy, there is the menu. When a menu opens a second one, the patch may disappear altogether.
 
+Clicks and keys for a patch are taken out where the hub gets TI-OS's events, in its GUI task, before TI-OS sees them; so is the letting go that belongs to
+them. An edge of the pad is an arrow key to TI-OS; within 0.7 s of moving the pointer it counts as a click, as in a popup.
+
 ## Tasks and the C library
 Ndless's system call handler keeps its return address in two global words, so two tasks must not be in it at once. `src/direct.c` therefore calls
 TI-OS's functions directly for memory, files and folders.

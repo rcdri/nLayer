@@ -110,7 +110,7 @@ static void on_event(HubApp *a, struct s_ns_event *e)
         if (type == 0x20 && app->event && app->event(e)) e->type = 0;
     } else {
         run_calls();
-        if (hotkey(e) || ((e->type & 0xFFu) && app->event && app->event(e))) e->type = 0;
+        if (hotkey(e) || patches_input(e) || ((e->type & 0xFFu) && app->event && app->event(e))) e->type = 0;
     }
     inside = false;
 }

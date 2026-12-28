@@ -11,6 +11,7 @@ bool own_awake_needed(void);
 void screen_event(struct s_ns_event *e);     /* one of TI-OS's, while the program's screen is open */
 void patches_lift(uint16_t *picture);        /* what is under all patches, in a copy of TI-OS's picture */
 void patches_event(const struct s_ns_event *e);      /* TI-OS is about to do something with it */
+bool patches_input(struct s_ns_event *e);    /* a click or key for one of this program's; true: TI-OS must not have it */
 bool patches_keep(void);                     /* those that TI-OS has painted over again; false: there are none to look after */
 void patches_drop(void);                     /* this program's go */
 volatile uint16_t *os_picture(void);         /* TI-OS's picture, or NULL */
