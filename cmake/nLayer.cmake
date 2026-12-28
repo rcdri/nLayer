@@ -2,7 +2,7 @@
 include_guard(GLOBAL)
 set(NLAYER_DIR ${CMAKE_CURRENT_LIST_DIR}/..)
 
-add_library(nlayer OBJECT ${NLAYER_DIR}/src/layer.c ${NLAYER_DIR}/src/hub.c ${NLAYER_DIR}/src/tios.c ${NLAYER_DIR}/src/direct.c
+add_library(nlayer OBJECT ${NLAYER_DIR}/src/layer.c ${NLAYER_DIR}/src/hub.c ${NLAYER_DIR}/src/tios.c ${NLAYER_DIR}/src/direct.c ${NLAYER_DIR}/src/extra.c
     ${NLAYER_DIR}/src/screen.c ${NLAYER_DIR}/src/pointer.c ${NLAYER_DIR}/src/draw.c
     ${NLAYER_DIR}/src/font_small.c ${NLAYER_DIR}/src/font_medium.c ${NLAYER_DIR}/src/font_large.c)
 target_include_directories(nlayer PUBLIC ${NLAYER_DIR}/include PRIVATE ${NLAYER_DIR}/src)

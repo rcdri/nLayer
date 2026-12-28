@@ -36,6 +36,8 @@ void own_wake(void)
     os->send_event(&e);
 }
 
+void layer_wake(void) { if (running && !layer_waiting(NULL)) own_wake(); }
+
 bool layer_call(void (*fn)(void *), void *arg)
 {
     if (!running) return false;
@@ -97,17 +99,27 @@ static bool hotkey(struct s_ns_event *e)
 /* ---------------------------------------------------------------------------------------- events */
 static bool inside;                          /* a function of the program's is running that reads events itself: a dialog of Ndless's, say */
 static bool leave_now(HubApp *a);
+static void nested(void)
+{
+    static bool there;
+    if (there || !app->nested) return;
+    there = true;
+    app->nested();
+    there = false;
+}
 static void on_event(HubApp *a, struct s_ns_event *e)
 {
     if (!running) return;
+    ask_event(e);
     if (layer_is_open()) { screen_event(e); return; }
     patches_event(e);
-    if (inside) return;
+    if (inside) { nested(); return; }
     inside = true;
     if (quitting && !hub->screens) leave_now(a);
     else if (hub->screens) {                 /* another program's: what the user does is meant for that one */
         unsigned type = e->type & 0xFFu;
         if (type == 0x20 && app->event && app->event(e)) e->type = 0;
+        nested();
     } else {
         run_calls();
         if (hotkey(e) || patches_input(e) || ((e->type & 0xFFu) && app->event && app->event(e))) e->type = 0;
@@ -125,7 +137,7 @@ static void tick_loop(void *arg)
     (void)arg;
     while (!quitting) {
         if (app->tick) app->tick();
-        if (own_awake_needed()) own_wake();     /* the last one may have been lost: another framework's program had the event task */
+        if (own_awake_needed()) layer_wake();    /* the last one may have been lost: another framework's program had the event task */
         for (unsigned left = app->tick_ms ? app->tick_ms : 100; left && !quitting;) {       /* a long pause must not hold up the end */
             unsigned most = patches_keep() ? 10 : 200, step = left < most ? left : most;
             layer_sleep(step);
@@ -163,6 +175,7 @@ static bool task_start(void)
 /* ----------------------------------------------------------------------------------------- the end */
 void layer_quit(void)
 {
+    if (app->stays) return;
     quitting = true;
     if (running) own_wake();
 }
@@ -171,7 +184,7 @@ bool layer_quitting(void) { return quitting; }
 extern uint32_t __bss_start[];
 static bool leave_now(HubApp *a)
 {
-    if (hub->screens || a->gone) return false;
+    if (app->stays || hub->screens || a->gone) return false;
     quitting = true;
     /* the task first: nothing it uses may go under its feet. This is TI-OS's own task, so it waits a second once, for a tick that is nearly
      * done; after that every event only looks (there is one each second at least) and TI-OS can be used meanwhile */
@@ -243,14 +256,15 @@ static void say(const char *what)
     show_msgbox(app->name, text);
 }
 
-/* The program as it was loaded, the same wherever that is: addresses in it count from its beginning */
+/* The program as it was loaded, the same wherever that is. What could be an address does not count: only some of it is one (0x13a00001 is an
+ * instruction), and which depends on where the program lies. */
 static uint32_t sum_up(void)
 {
-    uint32_t from = (uint32_t)(uintptr_t)&_start, to = (uint32_t)(uintptr_t)__bss_start, sum = 2166136261u;
+    uint32_t sum = 2166136261u;
     for (const uint32_t *p = (const uint32_t *)(uintptr_t)&_start; p < __bss_start; ++p) {
         uint32_t w = *p;
-        if (w >= 0x11000000u && w < 0x14000000u) w = w >= from && w < to + 0x100000u ? w - from : 0;
-        sum = (sum ^ w) * 16777619u;
+        bool address = (w >= 0x11000000u && w < 0x14000000u) || w >> 20 == 0x180u;     /* the second: a stack of Ndless's, noted by the start-up code */
+        sum = (sum ^ (address ? 0 : w)) * 16777619u;
     }
     return sum;
 }
@@ -287,6 +301,7 @@ int layer_main(const LayerApp *a)
             if (!nl_isstartup()) o->opened(o);
             return 0;
         }
+        if (app->stays) { say("Another version of %s is running already. Restart the calculator, then open this one again."); return 1; }
         if (!o->leave(o)) { say("%s: the old version is still busy. Close its screen, or try again in a moment."); return 1; }
         break;                                                      /* the hub frees it, now or after the next event */
     }

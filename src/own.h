@@ -15,5 +15,7 @@ bool patches_input(struct s_ns_event *e);    /* a click or key for one of this p
 bool patches_keep(void);                     /* those that TI-OS has painted over again; false: there are none to look after */
 void patches_drop(void);                     /* this program's go */
 volatile uint16_t *os_picture(void);         /* TI-OS's picture, or NULL */
+void ask_event(const struct s_ns_event *e);
 bool event_for_sleep(const struct s_ns_event *e), event_for_link(const struct s_ns_event *e);
 void direct_start(void);
+extern volatile unsigned direct_refused;     /* how often TI-OS had no memory */

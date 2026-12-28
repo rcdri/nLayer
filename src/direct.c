@@ -15,6 +15,7 @@
 #include <string.h>
 
 static volatile bool direct;
+volatile unsigned direct_refused;
 void direct_start(void) { os_barrier(); direct = true; }
 
 /* ------------------------------------------------------------------------------------ memory: aligned to 8 bytes, which TI-OS's is not
@@ -30,10 +31,15 @@ static void *aligned(uint8_t *p)
 }
 void *__wrap_malloc(size_t n)
 {
-    if (!direct) return __real_malloc(n);
-    if (!n || n > 0x04000000u) return NULL;
-    uint8_t *p = os->malloc(n + 8);
-    return p ? aligned(p) : NULL;
+    void *m;
+    if (!direct) m = __real_malloc(n);
+    else {
+        if (!n || n > 0x04000000u) return NULL;
+        m = os->malloc(n + 8);
+        if (m) m = aligned(m);
+    }
+    if (!m) ++direct_refused;
+    return m;
 }
 void __wrap_free(void *m)
 {
@@ -48,7 +54,7 @@ void *__wrap_realloc(void *m, size_t n)
     if (n > 0x04000000u) return NULL;
     unsigned was = ((uint8_t *)m)[-1];
     uint8_t *p = os->realloc((uint8_t *)m - was, n + 8);
-    if (!p) return NULL;
+    if (!p) { ++direct_refused; return NULL; }
     uint8_t *a = (uint8_t *)(((uintptr_t)p + 8) & ~(uintptr_t)7);
     if ((unsigned)(a - p) != was) memmove(a, p + was, n);
     a[-1] = (uint8_t)(a - p);
@@ -109,10 +115,11 @@ int __wrap__open(const char *path, int flags, int perm)
 {
     if (!direct) return __real__open(path, flags, perm);
     static char taken;
-    /* fopen's modes say less than open's flags: is it there already, may it be made, does it lose what is in it? */
+    /* fopen's modes say less than open's flags: is it there already, may it be made, does it lose what is in it? (Only to read it: fopen itself will
+     * tell. TI-OS goes through the whole folder to answer that.) */
     struct nuc_stat st;
-    bool there = os->stat(path, &st) >= 0;
     int how = flags & O_ACCMODE;
+    bool there = (how == O_RDONLY && !(flags & ~O_ACCMODE)) || os->stat(path, &st) >= 0;
     if (there && (flags & O_CREAT) && (flags & O_EXCL)) return fail(EEXIST);
     if (!there && !(flags & O_CREAT)) return fail(ENOENT);
     bool empty = !there || ((flags & O_TRUNC) && how != O_RDONLY);
@@ -126,7 +133,7 @@ int __wrap__open(const char *path, int flags, int perm)
     if ((flags & O_APPEND) && there && (flags & O_TRUNC)) { void *t = os->fopen(path, "wb"); if (t) os->fclose(t); }
     void *f = os->fopen(path, mode);
     file[k] = f;
-    return f ? FD0 + k : fail(EACCES);
+    return f ? FD0 + k : fail(how == O_RDONLY ? ENOENT : EACCES);
 }
 int __wrap__close(int fd)
 {

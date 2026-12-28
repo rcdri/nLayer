@@ -36,6 +36,12 @@ typedef struct {
     int (*send_event)(struct s_ns_event *);
     void (*refresh)(void *display);          /* have the picture copied to the display when its next frame begins */
     void (*hide_pointer)(void);
+    /* dialogs, screens, the storage */
+    int (*ask)(int, const uint16_t *title, const uint16_t *text, const uint16_t *first, int, const uint16_t *second, int, const char **);
+    void (*home)(void);
+    void (*browse)(int);
+    int (*first)(void *, const char *);      /* Nucleus's NU_Get_First, NU_Done */
+    int (*done)(void *);
 } OsCalls;
 
 typedef struct {

@@ -362,6 +362,7 @@ static unsigned in_wr, in_rd;
 static struct s_ns_event kept[NKEPT];        /* neither a key nor the pad: TI-OS gets those back */
 static int nkept;
 static bool leave;
+static bool (*raw)(struct s_ns_event *);
 static uint32_t opened, last_move, last_shown;
 static int px, py;
 
@@ -411,7 +412,13 @@ void screen_event(struct s_ns_event *e)
 {
     unsigned key = e->key & 0xFFFFu, type = e->type & 0xFFu;
     if (hub->over && hub->over(e)) { e->type = 0; return; }
-    if ((type == 8 || type == 0x10) && (key == 0xAA || key == 0xAB)) {                  /* Ctrl and Shift: TI-OS shows them at the top */
+    bool shift = (type == 8 || type == 0x10) && (key == 0xAA || key == 0xAB);           /* or Ctrl: TI-OS shows them at the top */
+    if (raw && type) {
+        if (!raw(e) || shift) keep(e);
+        e->type = 0;
+        return;
+    }
+    if (shift) {
         keep(e);
         e->type = 0;
         return;
@@ -457,6 +464,7 @@ static void pump(void)
 
 /* ------------------------------------------------------------------------------------- the screen */
 bool layer_is_open(void) { return open_; }
+bool layer_taken(void) { return hub && hub->screens && !open_; }
 uint16_t *layer_canvas(void) { return canvas; }
 const uint16_t *layer_under(void) { return under; }
 
@@ -537,6 +545,8 @@ void layer_show(void) { if (open_) show(canvas); }
 
 void layer_over_screens(bool (*fn)(struct s_ns_event *)) { if (hub) hub->over = fn; }
 void layer_pump(void) { pump(); }
+void layer_events(bool (*fn)(struct s_ns_event *)) { raw = fn; }
+bool layer_leaving(void) { return leave || (hub && hub->leave) || layer_quitting(); }
 
 LayerInput layer_input(unsigned wait_ms)
 {
@@ -546,7 +556,7 @@ LayerInput layer_input(unsigned wait_ms)
     for (uint32_t t0 = layer_ms();;) {
         pump();
         if (in_rd != in_wr) return in[in_rd++ % NIN];
-        if (leave || hub->leave || layer_quitting()) return go;
+        if (layer_leaving()) return go;
         uint32_t now = layer_ms();
         if (now - looked > 300) { looked = now; arrow(true); }
         if (now - t0 >= wait_ms) return nothing;

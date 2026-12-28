@@ -36,10 +36,14 @@ int main(void)
 * **Hotkeys** anywhere in TI-OS (`layer_hotkey`), a **hot corner** (`layer_corner`), or every event (`LayerApp.event`).
 * **A task of its own** for each program (`LayerApp.tick`), in which files and `malloc` work, too.
 * **Unloading** (`layer_quit`): the memory comes back. Opening a new build replaces the one that runs, without a restart.
-* **Several programs at once.** It uses another place in TI-OS than nKits, so nDrive and nTune run next to it, in any order.
+* **Several programs at once.** nTune, nDrive and nTabs are made with it. It uses another place in TI-OS than
+  nKits, so the tools of nKits that stay in the background can run next to them.
+* **For services** like nDrive: work goes on while a dialog or another program's screen is open (`LayerApp.nested`); TI-OS's own question box
+  (`layer_ask`), the free space (`layer_storage`), and keeping the calculator awake.
+* **A program with its own input** gets TI-OS's events as they are while its screen is open (`layer_events`).
 * Drawing: rectangles, rounded panels, text in three sizes (`layer_draw.h`).
 
-It knows **OS 6.4.0.74 on the CX II-T and the CX II** (the latter from a report, `tools/probe`). On any other it changes nothing and
+It knows **OS 6.4.0.74 on the CX II-T, the CX II** (from a report, `tools/probe`) **and the CX II CAS** (from Ndless's table of addresses; not tried yet). On any other it changes nothing and
 says so. To add one, see `docs/internals.md`.
 
 ## Using it

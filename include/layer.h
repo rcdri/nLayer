@@ -40,6 +40,10 @@ typedef struct {
     unsigned stack;                 /* of that task, in bytes; 0: 8192 */
     bool background;                /* false: tick goes before TI-OS's GUI, so be brief. true: only when that has nothing to do */
     void (*stop)(void);             /* it is about to be unloaded: close files, free what malloc gave */
+    bool stays;                     /* it cannot be unloaded, because it has tasks of its own or has changed TI-OS: a new version asks for a restart */
+    void (*nested)(void);           /* for a program that has to answer a computer, say. In the GUI task, with each of TI-OS's events that comes while
+                                     * `event` and layer_call() have to wait: a dialog of its own is open, or another program's screen. Be brief, open
+                                     * nothing, and make no system calls of Ndless's (one may be under way): files, malloc and nLayer only */
 } LayerApp;                         /* what is not needed may be NULL */
 
 int layer_main(const LayerApp *app);        /* from main(): "return layer_main(&app);" */
@@ -62,6 +66,7 @@ enum {
 bool layer_hotkey(unsigned key, unsigned with, void (*fn)(void));
 
 bool layer_call(void (*fn)(void *), void *arg);     /* from anywhere: FN(ARG) in TI-OS's GUI task, soon. False: 16 are waiting already */
+void layer_wake(void);                              /* from any task: have the GUI task look at `nested` and waiting calls now, not with TI-OS's next event */
 uint32_t layer_ms(void);                            /* ms, in steps of 10; goes on from where TI-OS started, stands still in standby */
 void layer_sleep(unsigned ms);                      /* let everything else run */
 uint32_t layer_lock(void);                          /* nothing else runs until layer_unlock: microseconds only */
@@ -88,6 +93,7 @@ typedef struct {
 bool layer_open(void);                      /* false: one is open already */
 void layer_close(void);
 bool layer_is_open(void);
+bool layer_taken(void);                     /* another program has the screen: layer_open() would fail */
 uint16_t *layer_canvas(void);               /* 320 x 240, RGB565 */
 const uint16_t *layer_under(void);          /* TI-OS's picture */
 void layer_show(void);
@@ -96,6 +102,21 @@ LayerInput layer_input(unsigned wait_ms);
  * else does). If it takes long: layer_pump() has the events that have come meanwhile go round. */
 void layer_over_screens(bool (*fn)(struct s_ns_event *e));
 void layer_pump(void);
+
+/* A screen with an input of its own, instead of layer_input(): FN gets TI-OS's events as they are, from layer_pump(). True: done with it; false: TI-OS
+ * is to have it when the screen has closed. NULL: layer_input() again. The screen has to close when layer_leaving() says so. */
+void layer_events(bool (*fn)(struct s_ns_event *e));
+bool layer_leaving(void);
+unsigned layer_waiting(unsigned *room);     /* events in TI-OS's queue, and for how many more there is room (NULL: never mind) */
+
+/* TI-OS's own box with two buttons, in UTF-8. 1 or 2: which one; 0: Esc. In the GUI task only; everything else goes on meanwhile */
+int layer_ask(const char *title, const char *text, const char *first, const char *second);
+void layer_refresh_browser(void);           /* TI-OS shows its file browser: have it read the folders again. GUI task */
+
+/* ------------------------------------------------------------------------- the calculator */
+bool layer_storage(uint64_t *total, uint64_t *available);       /* bytes; false: unknown */
+unsigned layer_heap(unsigned *refused);     /* bytes free in the one heap that TI-OS and all programs share, 0: unknown. REFUSED: how often malloc has failed here */
+void layer_keep_awake(void);                /* begin the wait for the automatic standby anew, as a key does. GUI task */
 
 /* -------------------------------------------------------------------- something that is always there
  * A patch lies over what TI-OS shows. Call layer_patch() again and again (in tick): DRAW gets TI-OS's own
